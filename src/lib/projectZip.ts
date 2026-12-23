@@ -150,9 +150,16 @@ jobs:
             if errorlevel 1 exit /b 1
           )
 
-      - name: Verify Setup.exe and Portable.exe exist, size is valid, and PE header is valid
+      - name: Verify Setup.exe, Portable.exe, and bundled FFmpeg/FFprobe exist
         shell: pwsh
         run: |
+          $unpackedRoot = "release/win-unpacked/resources/app.asar.unpacked/node_modules"
+          $packedFf = Join-Path $unpackedRoot "ffmpeg-static/ffmpeg.exe"
+          $packedFp = Join-Path $unpackedRoot "ffprobe-static/bin/win32/x64/ffprobe.exe"
+          if (!(Test-Path -LiteralPath $packedFf)) { throw "FFmpeg missing from packaged app: $packedFf" }
+          if (!(Test-Path -LiteralPath $packedFp)) { throw "FFprobe missing from packaged app: $packedFp" }
+          Write-Host "Verified bundled FFmpeg inside app: $packedFf"
+          Write-Host "Verified bundled FFprobe inside app: $packedFp"
           foreach ($exe in @("release/NOVA SCREEN Setup.exe", "release/NOVA SCREEN Portable.exe")) {
             if (!(Test-Path -LiteralPath $exe)) { throw "Missing executable: $exe" }
             $item = Get-Item -LiteralPath $exe

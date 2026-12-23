@@ -217,16 +217,16 @@ export default function App() {
   // Auto-collapse into compact floating bar when recording starts & auto-restore main panel when stopped
   const isActivelyRecording = recordingStatus === 'recording' || recordingStatus === 'paused';
   useEffect(() => {
-    if (isActivelyRecording) {
-      setCompactBarExpanded(false);
-    } else {
-      setCompactBarExpanded(false);
-    }
+    setCompactBarExpanded(false);
     if (window.novaDesktop?.setMiniMode) {
       const wantMini = isActivelyRecording && settings.showFloatingBar;
-      window.novaDesktop.setMiniMode(wantMini).catch(() => {});
+      window.novaDesktop.setMiniMode(wantMini).then(() => {
+        if (!wantMini && (view !== 'recorder' || Boolean(playingItem))) {
+          window.novaDesktop?.resizeForView?.('history').catch(() => {});
+        }
+      }).catch(() => {});
     }
-  }, [isActivelyRecording, settings.showFloatingBar]);
+  }, [isActivelyRecording, settings.showFloatingBar, view, playingItem]);
 
   // Load recording history from IndexedDB
   useEffect(() => {
@@ -482,6 +482,16 @@ export default function App() {
           type: picked.mimeType || (recordMode === 'audio' ? 'audio/webm' : 'video/webm'),
         });
         stopTracksCleanup();
+
+        if (!blob.size) {
+          setRecordingStatus('idle');
+          notify(
+            isEs
+              ? 'No se capturaron datos de video o audio. Revisa la fuente seleccionada y vuelve a intentar.'
+              : 'No video or audio data was captured. Check the selected source and try again.'
+          );
+          return;
+        }
 
         const thumb = recordMode === 'audio' ? '' : await captureVideoThumbnail(blob);
         const stamp = new Intl.DateTimeFormat(isEs ? 'es-ES' : 'en-US', {
@@ -1004,9 +1014,21 @@ export default function App() {
       const video = document.createElement('video');
       video.srcObject = stream;
       video.muted = true;
+      video.playsInline = true;
       await video.play();
-      // Wait one paint frame so videoWidth/videoHeight are populated reliably
-      await new Promise((r) => window.setTimeout(r, 120));
+      // Wait for real decoded dimensions + one paint frame (avoids blank/black PNGs on Windows)
+      if (video.readyState < 2 || !video.videoWidth) {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(resolve, 1500);
+          const onReady = () => {
+            window.clearTimeout(timeout);
+            video.removeEventListener('loadeddata', onReady);
+            resolve();
+          };
+          video.addEventListener('loadeddata', onReady);
+        });
+      }
+      await new Promise<void>((r) => requestAnimationFrame(() => window.setTimeout(r, 80)));
       const srcW = video.videoWidth || 1280;
       const srcH = video.videoHeight || 720;
       const canvas = document.createElement('canvas');
@@ -1076,52 +1098,75 @@ export default function App() {
     }
   }, [areaMode, isEs, notify, recordMode, region.height, region.width, region.x, region.y, selectedDisplay, settings.saveFolder, webcamStream]);
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (stable subscription via ref to avoid Electron IPC listener churn)
+  const shortcutHandlersRef = useRef({
+    shortcuts: settings.shortcuts,
+    recordingStatus,
+    stopRecording,
+    handleStartClick,
+    pauseResume,
+    handleTakeScreenshot,
+    toggleMic: () => setMicEnabled((v) => !v),
+    toggleCam: () => handleToggleWebcam(!webcamConfig.enabled),
+  });
+  shortcutHandlersRef.current = {
+    shortcuts: settings.shortcuts,
+    recordingStatus,
+    stopRecording,
+    handleStartClick,
+    pauseResume,
+    handleTakeScreenshot,
+    toggleMic: () => setMicEnabled((v) => !v),
+    toggleCam: () => handleToggleWebcam(!webcamConfig.enabled),
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const h = shortcutHandlersRef.current;
 
-      if (matchesShortcut(e, settings.shortcuts.startStop)) {
+      if (matchesShortcut(e, h.shortcuts.startStop)) {
         e.preventDefault();
-        if (recordingStatus === 'recording' || recordingStatus === 'paused') {
-          stopRecording();
+        if (h.recordingStatus === 'recording' || h.recordingStatus === 'paused') {
+          h.stopRecording();
         } else {
-          handleStartClick();
+          h.handleStartClick();
         }
-      } else if (matchesShortcut(e, settings.shortcuts.pauseResume)) {
+      } else if (matchesShortcut(e, h.shortcuts.pauseResume)) {
         e.preventDefault();
-        pauseResume();
-      } else if (matchesShortcut(e, settings.shortcuts.screenshot)) {
+        h.pauseResume();
+      } else if (matchesShortcut(e, h.shortcuts.screenshot)) {
         e.preventDefault();
-        handleTakeScreenshot();
-      } else if (matchesShortcut(e, settings.shortcuts.toggleMic)) {
+        h.handleTakeScreenshot();
+      } else if (matchesShortcut(e, h.shortcuts.toggleMic)) {
         e.preventDefault();
-        setMicEnabled((v) => !v);
-      } else if (matchesShortcut(e, settings.shortcuts.toggleCamera)) {
+        h.toggleMic();
+      } else if (matchesShortcut(e, h.shortcuts.toggleCamera)) {
         e.preventDefault();
-        handleToggleWebcam(!webcamConfig.enabled);
+        h.toggleCam();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     const offDesktop = window.novaDesktop?.onShortcut((action) => {
+      const h = shortcutHandlersRef.current;
       if (action === 'startStop') {
-        if (recordingStatus === 'recording' || recordingStatus === 'paused') {
-          stopRecording();
+        if (h.recordingStatus === 'recording' || h.recordingStatus === 'paused') {
+          h.stopRecording();
         } else {
-          handleStartClick();
+          h.handleStartClick();
         }
       } else if (action === 'pauseResume') {
-        pauseResume();
+        h.pauseResume();
       } else if (action === 'screenshot') {
-        handleTakeScreenshot();
+        h.handleTakeScreenshot();
       }
     });
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       offDesktop?.();
     };
-  });
+  }, []);
 
   const handleCreateSample = async () => {
     if (creatingSample) return;

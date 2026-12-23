@@ -90,6 +90,7 @@ let tray = null;
 let normalBounds = { width: 1120, height: 390 };
 let isMiniMode = false;
 let pendingDisplaySourceId = null;
+let pendingViewAfterMini = null;
 
 function ensureFolder(folderPath) {
   try {
@@ -592,15 +593,29 @@ ipcMain.handle('nova:window-set-mini', (_e, enabled) => {
     isMiniMode = true;
   } else if (!wantMini && isMiniMode) {
     mainWindow.setMinimumSize(920, 340);
-    mainWindow.setBounds(normalBounds);
     mainWindow.setAlwaysOnTop(false);
     isMiniMode = false;
+    if (pendingViewAfterMini && pendingViewAfterMini !== 'recorder') {
+      const targetH = 700;
+      const targetW = 1160;
+      mainWindow.setMinimumSize(920, 520);
+      mainWindow.setSize(targetW, targetH, true);
+      mainWindow.center();
+    } else {
+      mainWindow.setBounds(normalBounds);
+    }
+    pendingViewAfterMini = null;
   }
   return isMiniMode;
 });
 
 ipcMain.handle('nova:window-resize-for-view', (_e, view) => {
-  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized() || isMiniMode) return false;
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized()) return false;
+  if (isMiniMode) {
+    pendingViewAfterMini = view;
+    return false;
+  }
+  pendingViewAfterMini = null;
   const targetH = view === 'recorder' ? 390 : 700;
   const targetW = view === 'recorder' ? 1120 : 1160;
   mainWindow.setMinimumSize(920, view === 'recorder' ? 340 : 520);

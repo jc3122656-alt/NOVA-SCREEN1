@@ -1,7 +1,10 @@
 {
-  "name": "react-example",
+  "name": "nova-screen",
+  "productName": "NOVA SCREEN",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Grabador y editor de pantalla profesional para Windows con cámara web, audio del sistema y micrófono.",
+  "author": "NOVA SCREEN",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Camera, FolderOpen, Mic, Play, RotateCcw, Square } from 'lucide-react';
 import { getCopy } from '../i18n';
 import { isNativeMp4Supported } from '../lib/recorder';
@@ -40,9 +40,16 @@ export function SettingsView({
   const t = getCopy(settings.language);
   const isEs = settings.language === 'es';
   const mp4Ok = isNativeMp4Supported();
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.novaDesktop?.isDesktop);
 
   const [testingMic, setTestingMic] = useState(false);
   const [testAudioUrl, setTestAudioUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (testAudioUrl) URL.revokeObjectURL(testAudioUrl);
+    };
+  }, [testAudioUrl]);
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     onChange({ ...settings, [key]: value });
@@ -237,7 +244,9 @@ export function SettingsView({
                 onChange={(e) => update('format', e.target.value as AppSettings['format'])}
                 className="w-full rounded-lg border border-[var(--nova-border-strong)] bg-[var(--nova-panel)] px-3 py-2 text-xs text-[var(--nova-text)]"
               >
-                <option value="mp4">MP4 {mp4Ok ? '(nativo)' : '(auto → WebM)'}</option>
+                <option value="mp4">
+                  MP4 {isDesktop ? '(FFmpeg interno)' : mp4Ok ? '(nativo)' : '(auto → WebM)'}
+                </option>
                 <option value="webm">WebM (VP9)</option>
               </select>
             </div>
